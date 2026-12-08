@@ -107,14 +107,29 @@ const play = byId("play");
 const hint = byId("hint");
 const pause = byId("pause");
 const activeEffects = new Map();
-const levelPicker = byId("level-picker");
+const menu = byId("main-menu");
+const machine = byId("machine");
+const menuPlay = byId("menu-play");
+const countdown = byId("countdown");
+const countdownTime = byId("countdown-time");
+const transitionMenu = byId("transition-menu");
+const restart = byId("restart");
 const maxLives = 5;
-let unlocked = 0;
+const saveKey = "kotoboy-progress";
+let savedRun = null;
+let passed = 0;
 try {
-  const saved = Number(localStorage.getItem("kotoboy-unlocked"));
-  if (Number.isInteger(saved)) unlocked = clamp(saved, 0, levels.length - 1);
+  const saved = JSON.parse(localStorage.getItem(saveKey));
+  if (Number.isInteger(saved?.passed)) passed = clamp(saved.passed, 0, levels.length);
+  else {
+    const legacy = Number(localStorage.getItem("kotoboy-unlocked"));
+    if (Number.isInteger(legacy)) passed = clamp(legacy, 0, levels.length - 1);
+  }
+  if (Number.isInteger(saved?.level) && saved.level >= 0 && saved.level <= passed &&
+      saved.level < levels.length) savedRun = saved;
 } catch {}
 let bricks, score, lives, level, state, particles, balls, drops, hitsUntilDrop, memeTime;
+let transitionDeadline;
 let effectDisplay = "";
 let pointer = null;
 let audio;
@@ -154,28 +169,33 @@ function hud() {
 function setState(next, label = "", help = "") {
   state = next;
   overlay.hidden = next === "running";
+  play.hidden = next === "between";
+  hint.hidden = next === "between";
+  countdown.hidden = next !== "between";
+  transitionMenu.hidden = next !== "between";
+  restart.disabled = next === "between";
   play.lastChild.textContent = " " + label;
   hint.textContent = help;
   pause.disabled = next !== "running" && next !== "paused";
   pause.textContent = next === "paused" ? "▶ Продолжить" : "Ⅱ Пауза";
 }
 
-function resetPaddle() {
+function resetPaddle(keepEffects = false) {
   paddle.x = width / 2;
   paddle.width = 105;
-  activeEffects.clear();
+  if (!keepEffects) activeEffects.clear();
   drops = [];
   pointer = null;
   balls = [makeBall(paddle.x + 23, paddle.y - 22)];
   refreshEffects();
 }
 
-function loadLevel() {
+function loadLevel(keepEffects = false) {
   bricks = levels[level].rows.flatMap((row, j) => [...row].flatMap((type, i) => {
     if (type === ".") return [];
     return [{
       x: 28 + i * 85, y: 52 + j * 41, w: 74, h: 19, type,
-      health: type === "S" ? 2 : 1,
+      id: j * 7 + i, health: type === "S" ? 2 : 1,
       cat: (i + j * 3 + level) % skins.length,
       color: type === "I" ? ["#858aa5", "#505571"] : type === "S" ? colors[1] :
         type === "B" ? colors[3] : colors[(i + Math.floor(level / 10)) % colors.length],
@@ -184,25 +204,31 @@ function loadLevel() {
   particles = [];
   memeTime = 0;
   hitsUntilDrop = nextDropInterval();
-  levelPicker.value = String(level);
   const themed = levels[level].theme === "six-seven";
   byId("difficulty").textContent = themed ? "Сикс-севен" : difficulty[levels[level].rank].name;
   canvas.setAttribute("aria-description", themed ? "Уровень 67. Блоки в форме 67, пиксельный кот по очереди поднимает лапы." : "");
-  resetPaddle();
+  resetPaddle(keepEffects);
   hud();
 }
 
-function updateLevelPicker() {
-  for (let index = levelPicker.options.length; index <= unlocked; index++) {
-    levelPicker.add(new Option(String(index + 1).padStart(3, "0"), String(index)));
-  }
+function saveProgress() {
+  try {
+    const previous = JSON.parse(localStorage.getItem(saveKey));
+    if (Number.isInteger(previous?.passed)) passed = Math.max(passed, clamp(previous.passed, 0, levels.length));
+    const snapshot = {
+      passed, level, score, lives, ballCount: balls.length,
+      bricks: Object.fromEntries(bricks.map((brick) => [brick.id, brick.health])),
+      effects: [...activeEffects.values()].map(({ type, time }) => ({ type, time })),
+    };
+    localStorage.setItem(saveKey, JSON.stringify(snapshot));
+  } catch {}
 }
 
-function unlockNextLevel() {
-  if (unlocked >= level + 1 || level + 1 >= levels.length) return;
-  unlocked = level + 1;
-  updateLevelPicker();
-  try { localStorage.setItem("kotoboy-unlocked", String(unlocked)); } catch {}
+function addServingBalls(count) {
+  for (let index = 1; index < count; index++) {
+    const colors = ["#ff9dcb", "#a4f5d6", "#ffd093"];
+    balls.push(makeBall(paddle.x + 23, paddle.y - 22, 0, 0, colors[(index - 1) % colors.length]));
+  }
 }
 
 function reset(startingLevel = 0) {
@@ -213,17 +239,97 @@ function reset(startingLevel = 0) {
   setState("ready", "ИГРАТЬ", "или нажми пробел");
 }
 
-function action() {
-  if (state === "ended") reset();
-  if (state === "between") {
-    level++;
-    loadLevel();
+function restoreProgress() {
+  reset(savedRun?.level ?? Math.min(passed, levels.length - 1));
+  if (!savedRun || !Number.isInteger(savedRun.lives) || savedRun.lives < 1 ||
+      savedRun.lives > maxLives || !savedRun.bricks || typeof savedRun.bricks !== "object") return;
+
+  const remaining = bricks.filter((brick) => Number.isInteger(savedRun.bricks[brick.id]) &&
+    savedRun.bricks[brick.id] >= 1 && savedRun.bricks[brick.id] <= brick.health);
+  if (!remaining.some((brick) => brick.type !== "I")) return;
+  for (const brick of remaining) brick.health = savedRun.bricks[brick.id];
+  bricks = remaining;
+  lives = savedRun.lives;
+  if (Number.isSafeInteger(savedRun.score) && savedRun.score >= 0) score = savedRun.score;
+  if (Array.isArray(savedRun.effects)) {
+    for (const { type, time } of savedRun.effects.filter(Boolean)) {
+      const effect = effects[type];
+      if (effect?.group && Number.isFinite(time) && time > 0) {
+        activeEffects.set(effect.group, { type, time: Math.min(time, effect.duration), value: effect.value });
+      }
+    }
   }
+  if (Number.isInteger(savedRun.ballCount)) addServingBalls(clamp(savedRun.ballCount, 1, 200));
+  paddle.width = activeEffects.get("width")?.value ?? 105;
+  refreshEffects();
+  hud();
+}
+
+function startCountdown(ballCount) {
+  const completedMemeLevel = levels[level].theme === "six-seven";
+  level++;
+  loadLevel(true);
+  addServingBalls(ballCount);
+  paddle.width = activeEffects.get("width")?.value ?? 105;
+  refreshEffects();
+  byId("countdown-title").textContent = completedMemeLevel ? "Сикс-севен! Уровень 68 через" :
+    `Уровень ${level + 1} начнётся через`;
+  countdownTime.textContent = "3";
+  transitionDeadline = performance.now() + 3000;
+  setState("between");
+  transitionMenu.focus({ preventScroll: true });
+  saveProgress();
+}
+
+function openMenu(focus = true) {
+  if (state === "between") setState("ready", "ИГРАТЬ");
+  if (state === "running") togglePause();
+  keys.clear();
+  saveProgress();
+  machine.hidden = true;
+  menu.hidden = false;
+  byId("continue-level").textContent = `Уровень ${level + 1} из ${levels.length}`;
+  byId("no-levels").hidden = passed > 0;
+  const list = byId("passed-levels");
+  list.replaceChildren();
+  for (let index = 0; index < passed; index++) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "quiet";
+    button.textContent = String(index + 1);
+    button.setAttribute("aria-label", `Сыграть уровень ${index + 1}`);
+    button.addEventListener("click", () => {
+      reset(index);
+      playFromMenu();
+    });
+    list.append(button);
+  }
+  if (focus) menuPlay.focus();
+}
+
+function playFromMenu() {
+  menu.hidden = true;
+  machine.hidden = false;
+  action();
+  saveProgress();
+}
+
+function action() {
+  if (!menu.hidden || state === "between") return;
+  if (state === "ended") reset(level);
   if (state !== "paused" && state !== "running") {
     const speed = difficulty[levels[level].rank].speed;
-    const [ball] = balls;
-    ball.vx = (145 + level * .45) * speed;
-    ball.vy = (-260 - level * .7) * speed;
+    const horizontal = 145 + level * .45;
+    const vertical = 260 + level * .7;
+    for (const [index, ball] of balls.entries()) {
+      const angle = balls.length === 1 ? Math.atan2(horizontal, vertical) :
+        -.68 + 1.36 * index / (balls.length - 1);
+      const launchSpeed = Math.hypot(horizontal, vertical) * speed;
+      ball.x = clamp(paddle.x + 23, ball.r, width - ball.r);
+      ball.y = paddle.y - 22;
+      ball.vx = Math.sin(angle) * launchSpeed;
+      ball.vy = -Math.cos(angle) * launchSpeed;
+    }
     beep(520);
   }
   setState("running");
@@ -237,12 +343,21 @@ function togglePause() {
 
 play.addEventListener("click", action);
 pause.addEventListener("click", togglePause);
-byId("restart").addEventListener("click", () => reset(level));
-levelPicker.addEventListener("change", () => reset(Number(levelPicker.value)));
+restart.addEventListener("click", () => {
+  reset(level);
+  saveProgress();
+});
+menuPlay.addEventListener("click", playFromMenu);
+byId("game-menu").addEventListener("click", () => openMenu());
+transitionMenu.addEventListener("click", () => openMenu());
+window.addEventListener("pagehide", saveProgress);
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) saveProgress();
+});
 document.addEventListener("keydown", (event) => {
-  if (event.altKey || event.ctrlKey || event.metaKey || event.target instanceof HTMLSelectElement) return;
+  if (!menu.hidden || event.altKey || event.ctrlKey || event.metaKey) return;
   if (["ArrowLeft", "ArrowRight", "KeyA", "KeyD"].includes(event.code)) {
-    if (state !== "running" && state !== "ready") return;
+    if (!menu.hidden || (state !== "running" && state !== "ready")) return;
     event.preventDefault();
     pointer = null;
     keys.add(event.code);
@@ -262,7 +377,7 @@ window.addEventListener("blur", () => {
 });
 
 function movePointer(event) {
-  if (state !== "running" && state !== "ready") return;
+  if (!menu.hidden || (state !== "running" && state !== "ready")) return;
   const rect = canvas.getBoundingClientRect();
   pointer = (event.clientX - rect.left) * width / rect.width;
 }
@@ -377,7 +492,7 @@ function hitBrick(ball, brick, previousX, previousY) {
 }
 
 function update(dt) {
-  if (state !== "running" && state !== "ready") return;
+  if (!menu.hidden || (state !== "running" && state !== "ready")) return;
   if (levels[level].theme === "six-seven") memeTime += dt;
   const right = keys.has("ArrowRight") || keys.has("KeyD");
   const left = keys.has("ArrowLeft") || keys.has("KeyA");
@@ -395,18 +510,21 @@ function update(dt) {
 
   for (const ball of balls) moveBall(ball, dt);
   bricks = bricks.filter((brick) => brick.health > 0);
+  balls = balls.filter((ball) => ball.y - ball.r <= height);
   if (!bricks.some((brick) => brick.type !== "I")) {
-    drops = [];
-    balls = [];
-    activeEffects.clear();
-    refreshEffects();
-    unlockNextLevel();
-    if (level === levels.length - 1) setState("ended", "ЕЩЁ РАЗ", "Все котики спасены!");
-    else setState("between", "ДАЛЬШЕ",
-      levels[level].theme === "six-seven" ? "Сикс-севен! Котик поймал ритм." : "Все котики уровня спасены!");
+    passed = Math.max(passed, level + 1);
+    if (level < levels.length - 1) {
+      startCountdown(Math.max(1, balls.length));
+    } else {
+      drops = [];
+      balls = [];
+      activeEffects.clear();
+      refreshEffects();
+      setState("ended", "ЕЩЁ РАЗ", "Все котики спасены!");
+      saveProgress();
+    }
     return;
   }
-  balls = balls.filter((ball) => ball.y - ball.r <= height);
   if (!balls.length) {
     lives--;
     hud();
@@ -414,6 +532,7 @@ function update(dt) {
     resetPaddle();
     if (lives) setState("ready", "ПОДАЧА", "или нажми пробел");
     else setState("ended", "ЕЩЁ РАЗ", `Игра окончена · счёт ${score}`);
+    saveProgress();
   }
 }
 
@@ -575,8 +694,8 @@ function draw(dt) {
   if (state !== "between" && state !== "ended") balls.forEach(drawBall);
 }
 
-updateLevelPicker();
-reset(unlocked);
+restoreProgress();
+openMenu(false);
 let lastTime = performance.now();
 let remaining = 0;
 const step = 1 / 240;
@@ -588,7 +707,16 @@ function frame(time) {
     update(step);
     remaining -= step;
   }
-  draw(elapsed);
+  if (state === "between" && !document.hidden) {
+    const seconds = Math.ceil((transitionDeadline - time) / 1000);
+    if (seconds <= 0) {
+      setState("ready");
+      action();
+    } else if (countdownTime.textContent !== String(seconds)) {
+      countdownTime.textContent = String(seconds);
+    }
+  }
+  if (menu.hidden) draw(elapsed);
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);

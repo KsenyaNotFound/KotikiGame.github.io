@@ -99,8 +99,6 @@ kbd { background: #2e2040; border: 1px solid var(--line); padding: 2px 5px; font
 }
 
 .steel { background: repeating-linear-gradient(135deg, #858aa5 0 4px, #505571 4px 8px); }
-.level-picker { margin-right: auto; display: flex; align-items: center; gap: 5px; color: var(--muted); font-size: 11px; }
-.level-picker select { padding: 5px; }
 .effects { display: flex; flex-wrap: wrap; gap: 5px; padding: 0 10px; }
 .effects:empty { display: none; }
 .effect, .drop-legend i { border: 1px solid currentColor; padding: 2px 5px; background: #211830; font-style: normal; font-size: 11px; }
@@ -113,3 +111,18 @@ kbd { background: #2e2040; border: 1px solid var(--line); padding: 2px 5px; font
 .hud .hearts { font-size: clamp(13px, 2.8vw, 18px); }
 .overlay { inset-block-start: 66%; }
 #difficulty { text-transform: uppercase; }
+
+.main-menu { padding: clamp(20px, 5vw, 42px); min-height: 340px; }
+.main-menu h2 { color: var(--lavender); font-size: clamp(18px, 3vw, 26px); }
+.main-menu h3 { font-size: 15px; margin: 30px 0 0; }
+.main-menu .primary {
+  margin-top: 20px; padding: 9px 23px; color: #301735; font-weight: 700;
+  border: 2px solid #ffbbdf; background: #fa8ac5; box-shadow: 0 4px #a84c8e;
+}
+.main-menu .primary:hover { background: #ffb6dd; }
+.passed-levels { display: grid; grid-template-columns: repeat(auto-fill, minmax(48px, 1fr)); gap: 7px; margin-top: 12px; }
+.countdown { display: grid; gap: 2px; color: #fff0ff; }
+.countdown[hidden] { display: none; }
+.countdown strong { font-size: clamp(16px, 3vw, 29px); line-height: 1; color: var(--pink); }
+#transition-menu { pointer-events: auto; }
+#game-menu { margin-right: auto; }

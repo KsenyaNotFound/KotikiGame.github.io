@@ -5,9 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#160f23">
   <title>Мяу Аркада</title>
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css?v=4">
   <script defer src="levels.js?v=3"></script>
-  <script defer src="game.js?v=3"></script>
+  <script defer src="game.js?v=4"></script>
 </head>
 <body>
   <header class="top">
@@ -22,7 +22,15 @@
       <p>Отбивай шарик, разбивай блоки и спасай котиков!</p>
     </div>
     <div class="layout">
-      <section class="machine" aria-label="Игра Котобой">
+      <section class="panel main-menu" id="main-menu" aria-labelledby="menu-title">
+        <h2 id="menu-title">ГЛАВНОЕ МЕНЮ</h2>
+        <p id="continue-level"></p>
+        <button type="button" class="primary" id="menu-play">▶ ИГРАТЬ</button>
+        <h3>Пройденные уровни</h3>
+        <p id="no-levels">Здесь появятся пройденные уровни.</p>
+        <div id="passed-levels" class="passed-levels"></div>
+      </section>
+      <section class="machine" id="machine" aria-label="Игра Котобой" hidden>
         <div class="hud">
           <div><small>СЧЁТ</small><strong id="score">0000</strong></div>
           <div><small id="difficulty">Лёгкий</small><strong id="level">001 / 100</strong></div>
@@ -33,11 +41,16 @@
           <div class="overlay" id="overlay">
             <button type="button" id="play"><span aria-hidden="true">▶</span> ИГРАТЬ</button>
             <span id="hint">или нажми пробел</span>
+            <div class="countdown" id="countdown" role="status" hidden>
+              <span id="countdown-title"></span>
+              <strong id="countdown-time">3</strong>
+            </div>
+            <button type="button" class="quiet" id="transition-menu" hidden>Главное меню</button>
           </div>
         </div>
         <div class="effects" id="effects" aria-live="polite"></div>
         <div class="machine-footer">
-          <label class="level-picker">Уровень <select id="level-picker" class="quiet" aria-label="Открытый уровень"></select></label>
+          <button type="button" class="quiet" id="game-menu">Главное меню</button>
           <button type="button" class="quiet" id="restart">↻ Заново</button><button type="button" class="quiet" id="pause" disabled>Ⅱ Пауза</button></div>
       </section>
       <aside>
