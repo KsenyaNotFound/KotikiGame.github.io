@@ -71,11 +71,25 @@ const skinButtons = skins.map(([name], index) => {
 });
 drawCat(byId("logo").getContext("2d"), 5, 6, 2, 5);
 
-const levels = [
-  ["NNSBNNN", "SNNNSBN", "NBNNSNN"],
-  ["NSSBSSN", "SNBNBNS", "NSSNSSN", ".NNBNN."],
-  ["SSBBBSS", "SNNBNNS", "BSNSNSB", "NSSBSSN"],
-];
+const effects = {
+  expand: { icon: "+", name: "Шире", className: "good", group: "width", duration: 12, value: 150 },
+  slow: { icon: "↓", name: "Медленнее", className: "good", group: "speed", duration: 10, value: .72 },
+  life: { icon: "♥", name: "+1 жизнь", className: "good" },
+  shrink: { icon: "−", name: "Уже", className: "bad", group: "width", duration: 9, value: 67 },
+  rush: { icon: "↑", name: "Быстрее", className: "bad", group: "speed", duration: 9, value: 1.28 },
+  reverse: { icon: "↔", name: "Наоборот", className: "bad", group: "control", duration: 7, value: -1 },
+};
+const dropTypes = Object.keys(effects);
+for (const effect of Object.values(effects)) {
+  const item = document.createElement("li");
+  const icon = document.createElement("i");
+  icon.className = effect.className;
+  icon.textContent = effect.icon;
+  icon.setAttribute("aria-hidden", "true");
+  item.append(icon, effect.name);
+  byId("drop-legend").append(item);
+}
+
 const colors = [
   ["#f38abb", "#9d477b"], ["#b38bf4", "#6547a1"], ["#85d5d3", "#427f91"],
   ["#ffc281", "#a36355"], ["#ed91e8", "#965097"], ["#95a8ff", "#505ca8"],
@@ -89,7 +103,16 @@ const overlay = byId("overlay");
 const play = byId("play");
 const hint = byId("hint");
 const pause = byId("pause");
-let bricks, score, lives, level, state, boost, particles, trail;
+const activeEffects = new Map();
+const levelPicker = byId("level-picker");
+const maxLives = 5;
+let unlocked = 0;
+try {
+  const saved = Number(localStorage.getItem("kotoboy-unlocked"));
+  if (Number.isInteger(saved)) unlocked = clamp(saved, 0, levels.length - 1);
+} catch {}
+let bricks, score, lives, level, state, particles, trail, drops, hitsUntilDrop;
+let effectDisplay = "";
 let pointer = null;
 let audio;
 let sound = false;
@@ -121,8 +144,8 @@ byId("sound").addEventListener("click", async () => {
 
 function hud() {
   byId("score").textContent = String(score).padStart(4, "0");
-  byId("level").textContent = `0${level + 1} / 0${levels.length}`;
-  byId("lives").textContent = [...Array(3)].map((_, i) => i < lives ? "♥" : "♡").join(" ");
+  byId("level").textContent = `${String(level + 1).padStart(3, "0")} / ${levels.length}`;
+  byId("lives").textContent = [...Array(Math.max(3, lives))].map((_, i) => i < lives ? "♥" : "♡").join(" ");
 }
 
 function setState(next, label = "", help = "") {
@@ -137,7 +160,9 @@ function setState(next, label = "", help = "") {
 function resetPaddle() {
   paddle.x = width / 2;
   paddle.width = 105;
-  boost = 0;
+  activeEffects.clear();
+  drops = [];
+  refreshEffects();
   pointer = null;
   trail = [];
   ball.x = paddle.x + 23;
@@ -145,24 +170,41 @@ function resetPaddle() {
 }
 
 function loadLevel() {
-  bricks = levels[level].flatMap((row, j) => [...row].flatMap((type, i) => {
+  bricks = levels[level].rows.flatMap((row, j) => [...row].flatMap((type, i) => {
     if (type === ".") return [];
     return [{
-      x: 28 + i * 85, y: 60 + j * 48, w: 74, h: 19, type,
+      x: 28 + i * 85, y: 52 + j * 41, w: 74, h: 19, type,
       health: type === "S" ? 2 : 1,
       cat: (i + j * 3 + level) % skins.length,
-      color: type === "S" ? colors[1] : type === "B" ? colors[3] : colors[i],
+      color: type === "I" ? ["#858aa5", "#505571"] : type === "S" ? colors[1] :
+        type === "B" ? colors[3] : colors[(i + Math.floor(level / 10)) % colors.length],
     }];
   }));
   particles = [];
+  hitsUntilDrop = nextDropInterval();
+  levelPicker.value = String(level);
+  byId("difficulty").textContent = difficulty[levels[level].rank].name;
   resetPaddle();
   hud();
 }
 
-function reset() {
+function updateLevelPicker() {
+  for (let index = levelPicker.options.length; index <= unlocked; index++) {
+    levelPicker.add(new Option(String(index + 1).padStart(3, "0"), String(index)));
+  }
+}
+
+function unlockNextLevel() {
+  if (unlocked >= level + 1 || level + 1 >= levels.length) return;
+  unlocked = level + 1;
+  updateLevelPicker();
+  try { localStorage.setItem("kotoboy-unlocked", String(unlocked)); } catch {}
+}
+
+function reset(startingLevel = 0) {
   score = 0;
   lives = 3;
-  level = 0;
+  level = startingLevel;
   loadLevel();
   setState("ready", "ИГРАТЬ", "или нажми пробел");
 }
@@ -174,8 +216,9 @@ function action() {
     loadLevel();
   }
   if (state !== "paused" && state !== "running") {
-    ball.vx = 145 + level * 20;
-    ball.vy = -260 - level * 22;
+    const speed = difficulty[levels[level].rank].speed;
+    ball.vx = (145 + level * .45) * speed;
+    ball.vy = (-260 - level * .7) * speed;
     beep(520);
   }
   setState("running");
@@ -189,9 +232,10 @@ function togglePause() {
 
 play.addEventListener("click", action);
 pause.addEventListener("click", togglePause);
-byId("restart").addEventListener("click", reset);
+byId("restart").addEventListener("click", () => reset(level));
+levelPicker.addEventListener("change", () => reset(Number(levelPicker.value)));
 document.addEventListener("keydown", (event) => {
-  if (event.altKey || event.ctrlKey || event.metaKey) return;
+  if (event.altKey || event.ctrlKey || event.metaKey || event.target instanceof HTMLSelectElement) return;
   if (["ArrowLeft", "ArrowRight", "KeyA", "KeyD"].includes(event.code)) {
     if (state !== "running" && state !== "ready") return;
     event.preventDefault();
@@ -223,6 +267,58 @@ canvas.addEventListener("pointerdown", (event) => {
   movePointer(event);
 });
 
+function nextDropInterval() {
+  return 3 + Math.floor(Math.random() * 5);
+}
+
+function maybeDrop(brick) {
+  hitsUntilDrop--;
+  if (hitsUntilDrop > 0 && (brick.type !== "B" || Math.random() >= .4)) return;
+  const type = dropTypes[Math.floor(Math.random() * dropTypes.length)];
+  drops.push({ x: brick.x + brick.w / 2, y: brick.y + brick.h, type });
+  hitsUntilDrop = nextDropInterval();
+}
+
+function refreshEffects() {
+  const display = [...activeEffects.values()].map(({ type, time }) => {
+    const effect = effects[type];
+    return `<span class="effect ${effect.className}">${effect.icon} ${effect.name} · ${Math.ceil(time)} с</span>`;
+  }).join("");
+  if (effectDisplay === display) return;
+  effectDisplay = display;
+  byId("effects").innerHTML = display;
+}
+
+function applyEffect(type) {
+  const effect = effects[type];
+  if (type === "life") {
+    if (lives < maxLives) lives++;
+    else score += 250;
+    hud();
+  } else {
+    activeEffects.set(effect.group, { type, time: effect.duration, value: effect.value });
+  }
+  refreshEffects();
+  beep(effect.className === "good" ? 880 : 195, .16);
+}
+
+function updateDrops(dt) {
+  for (const [group, effect] of activeEffects) {
+    effect.time -= dt;
+    if (effect.time <= 0) activeEffects.delete(group);
+  }
+  refreshEffects();
+  drops = drops.filter((drop) => {
+    drop.y += 126 * dt;
+    if (drop.y > paddle.y - 7 && drop.y <= paddle.y + 10 &&
+        Math.abs(drop.x - paddle.x) <= paddle.width / 2 + 8) {
+      applyEffect(drop.type);
+      return false;
+    }
+    return drop.y < height + 10;
+  });
+}
+
 function hitBrick(brick, previousX, previousY) {
   const closestX = clamp(ball.x, brick.x, brick.x + brick.w);
   const closestY = clamp(ball.y, brick.y, brick.y + brick.h);
@@ -238,6 +334,11 @@ function hitBrick(brick, previousX, previousY) {
     ball.y = previousY;
     ball.vy *= -1;
   }
+  if (brick.type === "I") {
+    beep(170);
+    return true;
+  }
+  maybeDrop(brick);
   brick.health--;
   if (brick.health) {
     beep(290);
@@ -245,10 +346,6 @@ function hitBrick(brick, previousX, previousY) {
   }
 
   score += brick.type === "B" ? 250 : brick.type === "S" ? 150 : 100;
-  if (brick.type === "B") {
-    paddle.width = 150;
-    boost = 12;
-  }
   for (let i = 0; i < 13; i++) {
     particles.push({
       x: brick.x + brick.w / 2,
@@ -268,12 +365,13 @@ function update(dt) {
   if (state !== "running" && state !== "ready") return;
   const right = keys.has("ArrowRight") || keys.has("KeyD");
   const left = keys.has("ArrowLeft") || keys.has("KeyA");
-  if (boost > 0) {
-    boost -= dt;
-    if (boost <= 0) paddle.width = 105;
-  }
-  paddle.x = clamp(pointer ?? (paddle.x + (Number(right) - Number(left)) * 430 * dt),
-    paddle.width / 2 + 5, width - paddle.width / 2 - 5);
+  if (state === "running") updateDrops(dt);
+  paddle.width = activeEffects.get("width")?.value ?? 105;
+  const direction = activeEffects.get("control")?.value ?? 1;
+  const target = pointer === null
+    ? paddle.x + (Number(right) - Number(left)) * direction * 430 * dt
+    : direction < 0 ? width - pointer : pointer;
+  paddle.x = clamp(target, paddle.width / 2 + 5, width - paddle.width / 2 - 5);
   if (state === "ready") {
     ball.x = paddle.x + 23;
     return;
@@ -281,8 +379,9 @@ function update(dt) {
 
   const previousX = ball.x;
   const previousY = ball.y;
-  ball.x += ball.vx * dt;
-  ball.y += ball.vy * dt;
+  const speedMultiplier = activeEffects.get("speed")?.value ?? 1;
+  ball.x += ball.vx * speedMultiplier * dt;
+  ball.y += ball.vy * speedMultiplier * dt;
   if (ball.x < ball.r || ball.x > width - ball.r) {
     ball.x = clamp(ball.x, ball.r, width - ball.r);
     ball.vx *= -1;
@@ -306,7 +405,11 @@ function update(dt) {
 
   bricks.some((brick) => hitBrick(brick, previousX, previousY));
   bricks = bricks.filter((brick) => brick.health > 0);
-  if (!bricks.length) {
+  if (!bricks.some((brick) => brick.type !== "I")) {
+    drops = [];
+    activeEffects.clear();
+    refreshEffects();
+    unlockNextLevel();
     if (level === levels.length - 1) setState("ended", "ЕЩЁ РАЗ", "Все котики спасены!");
     else setState("between", "ДАЛЬШЕ", "Все котики уровня спасены!");
     return;
@@ -362,6 +465,12 @@ function drawBrick(brick) {
     rect("#fff3c6", x + 31, y + 8, 12, 2);
     rect("#fff3c6", x + 36, y + 4, 2, 10);
   }
+  if (type === "I") {
+    for (let offset = 14; offset < w - 12; offset += 8) {
+      rect(dark, x + offset, y + 6, 3, 7);
+      rect("#b5bad1", x + offset + 2, y + 4, 2, 5);
+    }
+  }
   drawCat(ctx, x + (w - 22) / 2, y - 19, 2, cat);
 }
 
@@ -378,6 +487,18 @@ function draw(dt) {
     if (particle.life > 0) rect(particle.color, particle.x, particle.y, 3, 3);
   }
   particles = particles.filter((particle) => particle.life > 0);
+
+  for (const { x, y, type } of drops) {
+    const effect = effects[type];
+    const color = effect.className === "good" ? "#a4f5d6" : "#ff9db7";
+    rect("#2b1938", x - 10, y - 8, 20, 16);
+    rect(color, x - 8, y - 6, 16, 12);
+    ctx.font = "bold 11px monospace";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillStyle = "#2b1938";
+    ctx.fillText(effect.icon, Math.round(x), Math.round(y));
+  }
 
   const edge = paddle.x - paddle.width / 2;
   rect("#653671", edge, paddle.y + 2, paddle.width, 12);
@@ -397,7 +518,8 @@ function draw(dt) {
   }
 }
 
-reset();
+updateLevelPicker();
+reset(unlocked);
 let lastTime = performance.now();
 let remaining = 0;
 const step = 1 / 240;

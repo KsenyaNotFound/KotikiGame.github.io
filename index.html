@@ -6,7 +6,8 @@
   <meta name="theme-color" content="#160f23">
   <title>Мяу Аркада</title>
   <link rel="stylesheet" href="style.css">
-  <script defer src="game.js"></script>
+  <script defer src="levels.js"></script>
+  <script defer src="game.js?v=2"></script>
 </head>
 <body>
   <header class="top">
@@ -24,7 +25,7 @@
       <section class="machine" aria-label="Игра Котобой">
         <div class="hud">
           <div><small>СЧЁТ</small><strong id="score">0000</strong></div>
-          <div><small>УРОВЕНЬ</small><strong id="level">01 / 03</strong></div>
+          <div><small id="difficulty">Лёгкий</small><strong id="level">001 / 100</strong></div>
           <div><small>ЖИЗНИ</small><strong id="lives" class="hearts">♥ ♥ ♥</strong></div>
         </div>
         <div class="field">
@@ -34,7 +35,10 @@
             <span id="hint">или нажми пробел</span>
           </div>
         </div>
-        <div class="machine-footer"><button type="button" class="quiet" id="restart">↻ Заново</button><button type="button" class="quiet" id="pause" disabled>Ⅱ Пауза</button></div>
+        <div class="effects" id="effects" aria-live="polite"></div>
+        <div class="machine-footer">
+          <label class="level-picker">Уровень <select id="level-picker" class="quiet" aria-label="Открытый уровень"></select></label>
+          <button type="button" class="quiet" id="restart">↻ Заново</button><button type="button" class="quiet" id="pause" disabled>Ⅱ Пауза</button></div>
       </section>
       <aside>
         <section class="panel">
@@ -47,8 +51,14 @@
           <ul class="legend">
             <li><i class="normal"></i><div><b>Обычный</b><small>Один удар</small></div></li>
             <li><i class="strong"></i><div><b>Прочный</b><small>Два удара</small></div></li>
-            <li><i class="bonus"></i><div><b>Бонусный</b><small>Удлиняет платформу</small></div></li>
+            <li><i class="bonus"></i><div><b>Бонусный</b><small>Повышенный шанс эффекта</small></div></li>
+            <li><i class="steel"></i><div><b>Стальной</b><small>Отбивает шар, не ломается</small></div></li>
           </ul>
+        </section>
+        <section class="panel">
+          <h2><span aria-hidden="true">✦</span> ПАДАЮЩИЕ ЭФФЕКТЫ</h2>
+          <p>Лови мятные бонусы и уворачивайся от розовых помех.</p>
+          <ul class="drop-legend" id="drop-legend"></ul>
         </section>
       </aside>
     </div>

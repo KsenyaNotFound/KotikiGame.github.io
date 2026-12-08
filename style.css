@@ -97,3 +97,19 @@ kbd { background: #2e2040; border: 1px solid var(--line); padding: 2px 5px; font
   #play { padding: 4px 13px; font-size: 12px; }
   .overlay { gap: 5px; font-size: 9px; }
 }
+
+.steel { background: repeating-linear-gradient(135deg, #858aa5 0 4px, #505571 4px 8px); }
+.level-picker { margin-right: auto; display: flex; align-items: center; gap: 5px; color: var(--muted); font-size: 11px; }
+.level-picker select { padding: 5px; }
+.effects { display: flex; flex-wrap: wrap; gap: 5px; padding: 0 10px; }
+.effects:empty { display: none; }
+.effect, .drop-legend i { border: 1px solid currentColor; padding: 2px 5px; background: #211830; font-style: normal; font-size: 11px; }
+.effects .effect { margin-top: 6px; }
+.good { color: #a4f5d6; }
+.bad { color: #ff9db7; }
+.drop-legend { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; list-style: none; margin: 10px 0 0; padding: 0; }
+.drop-legend li { display: flex; align-items: center; gap: 5px; font-size: 10px; }
+.drop-legend i { display: grid; place-items: center; min-width: 20px; padding: 1px 3px; }
+.hud .hearts { font-size: clamp(13px, 2.8vw, 18px); }
+.overlay { inset-block-start: 66%; }
+#difficulty { text-transform: uppercase; }
