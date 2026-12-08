@@ -74,12 +74,13 @@ drawCat(byId("logo").getContext("2d"), 5, 6, 2, 5);
 const effects = {
   expand: { icon: "+", name: "Шире", className: "good", group: "width", duration: 12, value: 150 },
   slow: { icon: "↓", name: "Медленнее", className: "good", group: "speed", duration: 10, value: .72 },
+  multiball: { icon: "+3", name: "+3 шара", className: "good" },
   life: { icon: "♥", name: "+1 жизнь", className: "good" },
   shrink: { icon: "−", name: "Уже", className: "bad", group: "width", duration: 9, value: 67 },
   rush: { icon: "↑", name: "Быстрее", className: "bad", group: "speed", duration: 9, value: 1.28 },
   reverse: { icon: "↔", name: "Наоборот", className: "bad", group: "control", duration: 7, value: -1 },
 };
-const dropTypes = Object.keys(effects);
+const dropTypes = Object.keys(effects).filter((type) => type !== "multiball");
 for (const effect of Object.values(effects)) {
   const item = document.createElement("li");
   const icon = document.createElement("i");
@@ -97,7 +98,9 @@ const colors = [
 ];
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 const paddle = { x: 320, y: 397, width: 105 };
-const ball = { x: 320, y: 369, r: 5, vx: 0, vy: 0 };
+function makeBall(x, y, vx = 0, vy = 0, color = "#bc77cf") {
+  return { x, y, vx, vy, r: 5, color, trail: [] };
+}
 const keys = new Set();
 const overlay = byId("overlay");
 const play = byId("play");
@@ -111,7 +114,7 @@ try {
   const saved = Number(localStorage.getItem("kotoboy-unlocked"));
   if (Number.isInteger(saved)) unlocked = clamp(saved, 0, levels.length - 1);
 } catch {}
-let bricks, score, lives, level, state, particles, trail, drops, hitsUntilDrop;
+let bricks, score, lives, level, state, particles, balls, drops, hitsUntilDrop, memeTime;
 let effectDisplay = "";
 let pointer = null;
 let audio;
@@ -162,11 +165,9 @@ function resetPaddle() {
   paddle.width = 105;
   activeEffects.clear();
   drops = [];
-  refreshEffects();
   pointer = null;
-  trail = [];
-  ball.x = paddle.x + 23;
-  ball.y = paddle.y - 22;
+  balls = [makeBall(paddle.x + 23, paddle.y - 22)];
+  refreshEffects();
 }
 
 function loadLevel() {
@@ -181,9 +182,12 @@ function loadLevel() {
     }];
   }));
   particles = [];
+  memeTime = 0;
   hitsUntilDrop = nextDropInterval();
   levelPicker.value = String(level);
-  byId("difficulty").textContent = difficulty[levels[level].rank].name;
+  const themed = levels[level].theme === "six-seven";
+  byId("difficulty").textContent = themed ? "Сикс-севен" : difficulty[levels[level].rank].name;
+  canvas.setAttribute("aria-description", themed ? "Уровень 67. Блоки в форме 67, пиксельный кот по очереди поднимает лапы." : "");
   resetPaddle();
   hud();
 }
@@ -217,6 +221,7 @@ function action() {
   }
   if (state !== "paused" && state !== "running") {
     const speed = difficulty[levels[level].rank].speed;
+    const [ball] = balls;
     ball.vx = (145 + level * .45) * speed;
     ball.vy = (-260 - level * .7) * speed;
     beep(520);
@@ -274,7 +279,8 @@ function nextDropInterval() {
 function maybeDrop(brick) {
   hitsUntilDrop--;
   if (hitsUntilDrop > 0 && (brick.type !== "B" || Math.random() >= .4)) return;
-  const type = dropTypes[Math.floor(Math.random() * dropTypes.length)];
+  const type = Math.random() < .12 ? "multiball" :
+    dropTypes[Math.floor(Math.random() * dropTypes.length)];
   drops.push({ x: brick.x + brick.w / 2, y: brick.y + brick.h, type });
   hitsUntilDrop = nextDropInterval();
 }
@@ -283,7 +289,7 @@ function refreshEffects() {
   const display = [...activeEffects.values()].map(({ type, time }) => {
     const effect = effects[type];
     return `<span class="effect ${effect.className}">${effect.icon} ${effect.name} · ${Math.ceil(time)} с</span>`;
-  }).join("");
+  }).join("") + (balls.length > 1 ? `<span class="effect good">Шары · ${balls.length}</span>` : "");
   if (effectDisplay === display) return;
   effectDisplay = display;
   byId("effects").innerHTML = display;
@@ -291,7 +297,16 @@ function refreshEffects() {
 
 function applyEffect(type) {
   const effect = effects[type];
-  if (type === "life") {
+  if (type === "multiball") {
+    const speed = 300 * difficulty[levels[level].rank].speed;
+    const spread = [
+      [-.62, "#ff9dcb"], [-.17, "#a4f5d6"], [.53, "#ffd093"],
+    ];
+    for (const [angle, color] of spread) {
+      balls.push(makeBall(paddle.x, paddle.y - 11, Math.sin(angle) * speed,
+        -Math.cos(angle) * speed, color));
+    }
+  } else if (type === "life") {
     if (lives < maxLives) lives++;
     else score += 250;
     hud();
@@ -319,7 +334,7 @@ function updateDrops(dt) {
   });
 }
 
-function hitBrick(brick, previousX, previousY) {
+function hitBrick(ball, brick, previousX, previousY) {
   const closestX = clamp(ball.x, brick.x, brick.x + brick.w);
   const closestY = clamp(ball.y, brick.y, brick.y + brick.h);
   if ((ball.x - closestX) ** 2 + (ball.y - closestY) ** 2 > ball.r ** 2) return false;
@@ -363,6 +378,7 @@ function hitBrick(brick, previousX, previousY) {
 
 function update(dt) {
   if (state !== "running" && state !== "ready") return;
+  if (levels[level].theme === "six-seven") memeTime += dt;
   const right = keys.has("ArrowRight") || keys.has("KeyD");
   const left = keys.has("ArrowLeft") || keys.has("KeyA");
   if (state === "running") updateDrops(dt);
@@ -373,10 +389,35 @@ function update(dt) {
     : direction < 0 ? width - pointer : pointer;
   paddle.x = clamp(target, paddle.width / 2 + 5, width - paddle.width / 2 - 5);
   if (state === "ready") {
-    ball.x = paddle.x + 23;
+    balls[0].x = paddle.x + 23;
     return;
   }
 
+  for (const ball of balls) moveBall(ball, dt);
+  bricks = bricks.filter((brick) => brick.health > 0);
+  if (!bricks.some((brick) => brick.type !== "I")) {
+    drops = [];
+    balls = [];
+    activeEffects.clear();
+    refreshEffects();
+    unlockNextLevel();
+    if (level === levels.length - 1) setState("ended", "ЕЩЁ РАЗ", "Все котики спасены!");
+    else setState("between", "ДАЛЬШЕ",
+      levels[level].theme === "six-seven" ? "Сикс-севен! Котик поймал ритм." : "Все котики уровня спасены!");
+    return;
+  }
+  balls = balls.filter((ball) => ball.y - ball.r <= height);
+  if (!balls.length) {
+    lives--;
+    hud();
+    beep(155, .21);
+    resetPaddle();
+    if (lives) setState("ready", "ПОДАЧА", "или нажми пробел");
+    else setState("ended", "ЕЩЁ РАЗ", `Игра окончена · счёт ${score}`);
+  }
+}
+
+function moveBall(ball, dt) {
   const previousX = ball.x;
   const previousY = ball.y;
   const speedMultiplier = activeEffects.get("speed")?.value ?? 1;
@@ -403,25 +444,7 @@ function update(dt) {
     beep(410);
   }
 
-  bricks.some((brick) => hitBrick(brick, previousX, previousY));
-  bricks = bricks.filter((brick) => brick.health > 0);
-  if (!bricks.some((brick) => brick.type !== "I")) {
-    drops = [];
-    activeEffects.clear();
-    refreshEffects();
-    unlockNextLevel();
-    if (level === levels.length - 1) setState("ended", "ЕЩЁ РАЗ", "Все котики спасены!");
-    else setState("between", "ДАЛЬШЕ", "Все котики уровня спасены!");
-    return;
-  }
-  if (ball.y - ball.r > height) {
-    lives--;
-    hud();
-    beep(155, .21);
-    resetPaddle();
-    if (lives) setState("ready", "ПОДАЧА", "или нажми пробел");
-    else setState("ended", "ЕЩЁ РАЗ", `Игра окончена · счёт ${score}`);
-  }
+  bricks.some((brick) => brick.health > 0 && hitBrick(ball, brick, previousX, previousY));
 }
 
 function rect(color, x, y, w, h) {
@@ -474,8 +497,51 @@ function drawBrick(brick) {
   drawCat(ctx, x + (w - 22) / 2, y - 19, 2, cat);
 }
 
+const memeDigits = [
+  ["###", "#..", "###", "#.#", "###"],
+  ["###", "..#", ".#.", "#..", "#.."],
+];
+
+function drawMemeCat() {
+  const phase = Math.floor(memeTime * 2.5) % 2;
+  const x = width / 2;
+  const y = 257;
+  const ink = "#2b1938";
+  const fur = skins[skin][1];
+  rect(ink, x - 15, y + 9, 30, 21);
+  rect(fur, x - 11, y + 9, 22, 18);
+  drawCat(ctx, x - 22, y - 18, 4, skin);
+  for (const [index, side] of [-1, 1].entries()) {
+    const raised = phase === index;
+    const pawX = x + side * 49;
+    const pawY = y + (raised ? -3 : 12);
+    const shoulderX = x + side * 17;
+    const armX = Math.min(shoulderX, pawX);
+    const armWidth = Math.abs(pawX - shoulderX);
+    rect(ink, armX, y + 13, armWidth, 10);
+    rect(fur, armX + 2, y + 15, armWidth - 4, 6);
+    rect(ink, pawX - 7, pawY, 14, y + 22 - pawY);
+    rect(fur, pawX - 5, pawY + 2, 10, y + 20 - pawY);
+    rect("#ff9dcb", pawX - 3, pawY + 3, 6, 3);
+    const color = raised ? ["#ff9dcb", "#a4f5d6"][index] : "#88659f";
+    pixels(ctx, x + side * 75 - 6, pawY - 15, 4, memeDigits[index], { "#": color });
+  }
+}
+
+function drawBall(ball) {
+  if (state === "running") {
+    ball.trail.push([ball.x, ball.y]);
+    if (ball.trail.length > 7) ball.trail.shift();
+  }
+  ball.trail.forEach(([x, y], i) => rect(i < 4 ? "#5d386d" : ball.color, x - 2, y - 2, 4, 4));
+  rect(ball.color, ball.x - 5, ball.y - 3, 10, 6);
+  rect("#ffe2f7", ball.x - 3, ball.y - 5, 6, 10);
+  rect("#fff9ff", ball.x - 3, ball.y - 3, 6, 6);
+}
+
 function draw(dt) {
   drawBackground();
+  if (levels[level].theme === "six-seven") drawMemeCat();
   bricks.forEach(drawBrick);
   for (const particle of particles) {
     if (state !== "paused") {
@@ -506,16 +572,7 @@ function draw(dt) {
   rect("#ffd5ef", edge + 6, paddle.y + 2, paddle.width - 12, 2);
   drawCat(ctx, paddle.x - 16, paddle.y - 28, 3, skin);
 
-  if (state === "running") {
-    trail.push([ball.x, ball.y]);
-    if (trail.length > 7) trail.shift();
-  }
-  trail.forEach(([x, y], i) => rect(i < 4 ? "#5d386d" : "#a064ac", x - 2, y - 2, 4, 4));
-  if (state !== "between" && state !== "ended") {
-    rect("#bc77cf", ball.x - 5, ball.y - 3, 10, 6);
-    rect("#ffe2f7", ball.x - 3, ball.y - 5, 6, 10);
-    rect("#fff9ff", ball.x - 3, ball.y - 3, 6, 6);
-  }
+  if (state !== "between" && state !== "ended") balls.forEach(drawBall);
 }
 
 updateLevelPicker();

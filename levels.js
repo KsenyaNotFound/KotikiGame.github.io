@@ -64,4 +64,19 @@ function makeLevel(index) {
   return { rank, rows: cells.map((row) => row.join("")) };
 }
 
-const levels = Array.from({ length: 100 }, (_, index) => introductions[index] ?? makeLevel(index));
+const sixSevenLevel = {
+  rank: "medium",
+  theme: "six-seven",
+  rows: [
+    "SSS.BBB",
+    "N.....N",
+    "NBN..N.",
+    "N.N.N..",
+    "SSS.N..",
+  ],
+};
+
+const levels = Array.from({ length: 100 }, (_, index) => {
+  if (index === 66) return sixSevenLevel;
+  return introductions[index] ?? makeLevel(index);
+});
