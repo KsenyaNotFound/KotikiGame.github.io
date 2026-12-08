@@ -134,6 +134,7 @@ try {
 } catch {}
 let bricks, score, lives, level, state, particles, balls, drops, hitsUntilDrop, memeTime;
 let transitionDeadline;
+let sixSevenRollUsed = false;
 let effectDisplay = "";
 let pointer = null;
 let audio;
@@ -195,20 +196,21 @@ function resetPaddle(keepEffects = false) {
 }
 
 function loadLevel(keepEffects = false) {
+  const themed = levels[level].theme === "six-seven";
+  sixSevenRollUsed = false;
   bricks = levels[level].rows.flatMap((row, j) => [...row].flatMap((type, i) => {
     if (type === ".") return [];
     return [{
-      x: 28 + i * 85, y: 52 + j * 41, w: 74, h: 19, type,
+      x: themed ? 54 + i * 78 - (i >= 4 ? 10 : 0) : 28 + i * 85, y: 52 + j * 41, w: 74, h: 19, type,
       id: j * 7 + i, health: type === "S" ? 2 : 1,
       cat: (i + j * 3 + level) % skins.length,
-      color: type === "I" ? ["#858aa5", "#505571"] : type === "S" ? colors[1] :
-        type === "B" ? colors[3] : colors[(i + Math.floor(level / 10)) % colors.length],
+      color: themed ? colors[i < 3 ? 0 : 2] : type === "I" ? ["#858aa5", "#505571"] :
+        type === "S" ? colors[1] : type === "B" ? colors[3] : colors[(i + Math.floor(level / 10)) % colors.length],
     }];
   }));
   particles = [];
   memeTime = 0;
   hitsUntilDrop = nextDropInterval();
-  const themed = levels[level].theme === "six-seven";
   byId("difficulty").textContent = themed ? "Сикс-севен" : difficulty[levels[level].rank].name;
   canvas.setAttribute("aria-description", themed ? "Уровень 67. Блоки в форме 67, пиксельный кот по очереди поднимает лапы." : "");
   resetPaddle(keepEffects);
@@ -220,7 +222,8 @@ function saveProgress() {
     const previous = JSON.parse(localStorage.getItem(saveKey));
     if (Number.isInteger(previous?.passed)) passed = Math.max(passed, clamp(previous.passed, 0, levels.length));
     const snapshot = {
-      passed, level, score, lives, ballCount: balls.length,
+      passed, level, score, lives, ballCount: balls.length, sixSevenRollUsed,
+      sixSevenDrop: levels[level].theme === "six-seven" ? drops.find((drop) => drop.type === "rainbow") : undefined,
       bricks: Object.fromEntries(bricks.map((brick) => [brick.id, brick.health])),
       effects: [...activeEffects.values()].map(({ type, time }) => ({ type, time })),
     };
@@ -261,6 +264,14 @@ function restoreProgress() {
       if (effect?.group && Number.isFinite(time) && time > 0) {
         activeEffects.set(effect.group, { type, time: Math.min(time, effect.duration), value: effect.value });
       }
+    }
+  }
+  if (levels[level].theme === "six-seven") {
+    sixSevenRollUsed = savedRun.sixSevenRollUsed === true;
+    const pending = savedRun.sixSevenDrop;
+    if (sixSevenRollUsed && Number.isFinite(pending?.x) && Number.isFinite(pending?.y) &&
+        pending.x >= 0 && pending.x <= width && pending.y >= 0 && pending.y <= height + 10) {
+      drops.push({ x: pending.x, y: pending.y, type: "rainbow" });
     }
   }
   if (Number.isInteger(savedRun.ballCount)) addServingBalls(clamp(savedRun.ballCount, 1, 200));
@@ -396,10 +407,19 @@ function nextDropInterval() {
 }
 
 function maybeDrop(brick) {
+  const themed = levels[level].theme === "six-seven";
+  if (themed && !sixSevenRollUsed) {
+    sixSevenRollUsed = true;
+    if (Math.random() < .9) {
+      drops.push({ x: brick.x + brick.w / 2, y: brick.y + brick.h, type: "rainbow" });
+      return;
+    }
+  }
+
   hitsUntilDrop--;
   if (hitsUntilDrop > 0 && (brick.type !== "B" || Math.random() >= .4)) return;
   const roll = Math.random();
-  const rainbowAvailable = !activeEffects.has("rainbow") && !drops.some((drop) => drop.type === "rainbow");
+  const rainbowAvailable = !themed && !activeEffects.has("rainbow") && !drops.some((drop) => drop.type === "rainbow");
   const type = roll < .045 && rainbowAvailable ? "rainbow" : roll < .165 ? "multiball" :
     dropTypes[Math.floor(Math.random() * dropTypes.length)];
   drops.push({ x: brick.x + brick.w / 2, y: brick.y + brick.h, type });
