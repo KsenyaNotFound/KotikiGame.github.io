@@ -126,3 +126,18 @@ kbd { background: #2e2040; border: 1px solid var(--line); padding: 2px 5px; font
 .countdown strong { font-size: clamp(16px, 3vw, 29px); line-height: 1; color: var(--pink); }
 #transition-menu { pointer-events: auto; }
 #game-menu { margin-right: auto; }
+
+.rainbow { color: #e8c1ff; }
+.drop-legend .rainbow {
+  color: #fff3ff;
+  background: linear-gradient(135deg, #a4478d, #675eb1, #2b786d);
+  box-shadow: 0 0 8px #d583ed88;
+}
+.machine.rainbow-mode {
+  --rainbow-edge: hsl(var(--rainbow-hue) 72% 72%);
+  border-color: var(--rainbow-edge);
+  box-shadow: 0 0 20px hsl(var(--rainbow-hue) 72% 62% / .52), 4px 5px #100a1a;
+}
+.rainbow-mode .field { border-color: var(--rainbow-edge); }
+.rainbow-mode .hud { background: hsl(var(--rainbow-hue) 28% 23%); }
+.rainbow-mode .effect.rainbow { color: var(--rainbow-edge); }

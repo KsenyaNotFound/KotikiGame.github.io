@@ -21,8 +21,9 @@ function pixels(context, x, y, scale, rows, colors) {
   }));
 }
 
-function drawCat(context, x, y, scale, index) {
-  const [, fur, pink, patch] = skins[index];
+function drawCat(context, x, y, scale, index, hue) {
+  const [, fur, pink, patch] = hue === undefined ? skins[index] :
+    [null, `hsl(${hue} 72% 73%)`, `hsl(${hue + 95} 68% 80%)`, `hsl(${hue + 45} 61% 58%)`];
   pixels(context, Math.round(x), Math.round(y), scale, [
     "..o.....o..",
     ".ofo...opo.",
@@ -74,13 +75,14 @@ drawCat(byId("logo").getContext("2d"), 5, 6, 2, 5);
 const effects = {
   expand: { icon: "+", name: "Шире", className: "good", group: "width", duration: 12, value: 150 },
   slow: { icon: "↓", name: "Медленнее", className: "good", group: "speed", duration: 10, value: .72 },
+  rainbow: { icon: "◆", name: "???", className: "rainbow", group: "rainbow", duration: 30, value: 1.45 },
   multiball: { icon: "+3", name: "+3 шара", className: "good" },
   life: { icon: "♥", name: "+1 жизнь", className: "good" },
   shrink: { icon: "−", name: "Уже", className: "bad", group: "width", duration: 9, value: 67 },
   rush: { icon: "↑", name: "Быстрее", className: "bad", group: "speed", duration: 9, value: 1.28 },
   reverse: { icon: "↔", name: "Наоборот", className: "bad", group: "control", duration: 7, value: -1 },
 };
-const dropTypes = Object.keys(effects).filter((type) => type !== "multiball");
+const dropTypes = Object.keys(effects).filter((type) => type !== "multiball" && type !== "rainbow");
 for (const effect of Object.values(effects)) {
   const item = document.createElement("li");
   const icon = document.createElement("i");
@@ -115,6 +117,8 @@ const countdownTime = byId("countdown-time");
 const transitionMenu = byId("transition-menu");
 const restart = byId("restart");
 const maxLives = 5;
+const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+const rainbowStops = [315, 28, 54, 140, 180, 218, 271];
 const saveKey = "kotoboy-progress";
 let savedRun = null;
 let passed = 0;
@@ -394,7 +398,9 @@ function nextDropInterval() {
 function maybeDrop(brick) {
   hitsUntilDrop--;
   if (hitsUntilDrop > 0 && (brick.type !== "B" || Math.random() >= .4)) return;
-  const type = Math.random() < .12 ? "multiball" :
+  const roll = Math.random();
+  const rainbowAvailable = !activeEffects.has("rainbow") && !drops.some((drop) => drop.type === "rainbow");
+  const type = roll < .045 && rainbowAvailable ? "rainbow" : roll < .165 ? "multiball" :
     dropTypes[Math.floor(Math.random() * dropTypes.length)];
   drops.push({ x: brick.x + brick.w / 2, y: brick.y + brick.h, type });
   hitsUntilDrop = nextDropInterval();
@@ -410,17 +416,22 @@ function refreshEffects() {
   byId("effects").innerHTML = display;
 }
 
+function spawnBalls(spread) {
+  const speed = 300 * difficulty[levels[level].rank].speed;
+  for (const [angle, color] of spread) {
+    balls.push(makeBall(paddle.x, paddle.y - 11, Math.sin(angle) * speed,
+      -Math.cos(angle) * speed, color));
+  }
+}
+
 function applyEffect(type) {
   const effect = effects[type];
-  if (type === "multiball") {
-    const speed = 300 * difficulty[levels[level].rank].speed;
-    const spread = [
-      [-.62, "#ff9dcb"], [-.17, "#a4f5d6"], [.53, "#ffd093"],
-    ];
-    for (const [angle, color] of spread) {
-      balls.push(makeBall(paddle.x, paddle.y - 11, Math.sin(angle) * speed,
-        -Math.cos(angle) * speed, color));
-    }
+  if (type === "rainbow") {
+    spawnBalls(Array.from({ length: 12 }, (_, i) =>
+      [-1 + i * 2 / 11, `hsl(${i * 30} 78% 72%)`]));
+    activeEffects.set(effect.group, { type, time: effect.duration, value: effect.value });
+  } else if (type === "multiball") {
+    spawnBalls([[-.62, "#ff9dcb"], [-.17, "#a4f5d6"], [.53, "#ffd093"]]);
   } else if (type === "life") {
     if (lives < maxLives) lives++;
     else score += 250;
@@ -429,7 +440,11 @@ function applyEffect(type) {
     activeEffects.set(effect.group, { type, time: effect.duration, value: effect.value });
   }
   refreshEffects();
-  beep(effect.className === "good" ? 880 : 195, .16);
+  beep(effect.className === "bad" ? 195 : 880, .16);
+}
+
+function rainbowSpeed() {
+  return activeEffects.get("rainbow")?.value ?? 1;
 }
 
 function updateDrops(dt) {
@@ -438,8 +453,9 @@ function updateDrops(dt) {
     if (effect.time <= 0) activeEffects.delete(group);
   }
   refreshEffects();
+  const fallDistance = 126 * dt * rainbowSpeed();
   drops = drops.filter((drop) => {
-    drop.y += 126 * dt;
+    drop.y += fallDistance;
     if (drop.y > paddle.y - 7 && drop.y <= paddle.y + 10 &&
         Math.abs(drop.x - paddle.x) <= paddle.width / 2 + 8) {
       applyEffect(drop.type);
@@ -500,7 +516,7 @@ function update(dt) {
   paddle.width = activeEffects.get("width")?.value ?? 105;
   const direction = activeEffects.get("control")?.value ?? 1;
   const target = pointer === null
-    ? paddle.x + (Number(right) - Number(left)) * direction * 430 * dt
+    ? paddle.x + (Number(right) - Number(left)) * direction * 430 * dt * rainbowSpeed()
     : direction < 0 ? width - pointer : pointer;
   paddle.x = clamp(target, paddle.width / 2 + 5, width - paddle.width / 2 - 5);
   if (state === "ready") {
@@ -529,7 +545,10 @@ function update(dt) {
     lives--;
     hud();
     beep(155, .21);
-    resetPaddle();
+    for (const group of activeEffects.keys()) {
+      if (group !== "rainbow" || !lives) activeEffects.delete(group);
+    }
+    resetPaddle(true);
     if (lives) setState("ready", "ПОДАЧА", "или нажми пробел");
     else setState("ended", "ЕЩЁ РАЗ", `Игра окончена · счёт ${score}`);
     saveProgress();
@@ -539,7 +558,7 @@ function update(dt) {
 function moveBall(ball, dt) {
   const previousX = ball.x;
   const previousY = ball.y;
-  const speedMultiplier = activeEffects.get("speed")?.value ?? 1;
+  const speedMultiplier = (activeEffects.get("speed")?.value ?? 1) * rainbowSpeed();
   ball.x += ball.vx * speedMultiplier * dt;
   ball.y += ball.vy * speedMultiplier * dt;
   if (ball.x < ball.r || ball.x > width - ball.r) {
@@ -589,9 +608,11 @@ function drawBackground() {
   rect("#513264", 0, height - 12, width, 1);
 }
 
-function drawBrick(brick) {
+function drawBrick(brick, rainbowHue) {
   const { x, y, w, h, color, type, health, cat } = brick;
-  const [light, dark] = color;
+  const hue = rainbowHue === undefined ? undefined : rainbowHue + x * 1.15 + y * .6;
+  const [light, dark] = hue === undefined ? color :
+    [`hsl(${hue} 78% 69%)`, `hsl(${hue} 48% 37%)`];
   rect("#120b20", x + 3, y + 4, w, h);
   rect(dark, x, y, w, h);
   rect(light, x + 2, y + 2, w - 4, h - 6);
@@ -613,7 +634,7 @@ function drawBrick(brick) {
       rect("#b5bad1", x + offset + 2, y + 4, 2, 5);
     }
   }
-  drawCat(ctx, x + (w - 22) / 2, y - 19, 2, cat);
+  drawCat(ctx, x + (w - 22) / 2, y - 19, 2, cat, hue === undefined ? undefined : hue + 75);
 }
 
 const memeDigits = [
@@ -658,10 +679,26 @@ function drawBall(ball) {
   rect("#fff9ff", ball.x - 3, ball.y - 3, 6, 6);
 }
 
+function drawRainbowDrop(x, y) {
+  ctx.save();
+  ctx.shadowColor = "#e7a5ff";
+  ctx.shadowBlur = 13;
+  rect("#e7a5ff", x - 5, y - 3, 10, 9);
+  ctx.restore();
+  pixels(ctx, Math.round(x) - 7, Math.round(y) - 9, 2, [
+    "...p...", "..pp...", "..ro...", ".royy..", ".yggb..", "ggbbvv.", ".bbvv..", "..vv...",
+  ], { p: "#fff2ff", r: "#fa9bd2", o: "#ffc18f", y: "#ffe59b", g: "#a7edbf", b: "#a3d8fb", v: "#d0a6ff" });
+}
+
 function draw(dt) {
+  const rainbow = activeEffects.get("rainbow");
+  const colorStep = rainbow && !reducedMotion.matches ? Math.floor((30 - rainbow.time) * 2.5) : 0;
+  const hue = rainbow ? rainbowStops[colorStep % rainbowStops.length] : undefined;
+  machine.classList.toggle("rainbow-mode", Boolean(rainbow));
+  if (rainbow) machine.style.setProperty("--rainbow-hue", hue);
   drawBackground();
   if (levels[level].theme === "six-seven") drawMemeCat();
-  bricks.forEach(drawBrick);
+  for (const brick of bricks) drawBrick(brick, hue);
   for (const particle of particles) {
     if (state !== "paused") {
       particle.life -= dt;
@@ -674,6 +711,10 @@ function draw(dt) {
   particles = particles.filter((particle) => particle.life > 0);
 
   for (const { x, y, type } of drops) {
+    if (type === "rainbow") {
+      drawRainbowDrop(x, y);
+      continue;
+    }
     const effect = effects[type];
     const color = effect.className === "good" ? "#a4f5d6" : "#ff9db7";
     rect("#2b1938", x - 10, y - 8, 20, 16);
